@@ -2,6 +2,8 @@ package com.pina.mkt_api.services;
 
 import com.pina.mkt_api.entities.Board;
 import com.pina.mkt_api.entities.Company;
+import com.pina.mkt_api.entities.User;
+import com.pina.mkt_api.exceptions.BusinessRuleException;
 import com.pina.mkt_api.exceptions.ResourceNotFoundException;
 import com.pina.mkt_api.repositories.BoardRepository;
 import com.pina.mkt_api.repositories.CompanyRepository;
@@ -27,6 +29,8 @@ class BoardServiceTest {
     private UserRepository userRepository;
     @Mock
     private SecurityUtils securityUtils;
+    @Mock
+    private CardService cardService;
 
     @InjectMocks
     private BoardService boardService;
@@ -70,6 +74,18 @@ class BoardServiceTest {
             Assertions.assertNotNull(resultado);
             Assertions.assertEquals("Projeto X", resultado.getName());
             Assertions.assertEquals(empresa, resultado.getCompany());
+        }
+
+        @Test
+        @DisplayName("Deve recusar um segundo board para a mesma empresa")
+        void deveRecusarSegundoBoard() {
+            Company empresa = new Company();
+            empresa.setId(1L);
+            Mockito.when(companyRepository.findById(1L)).thenReturn(Optional.of(empresa));
+            Mockito.when(boardRepository.existsByCompanyId(1L)).thenReturn(true);
+
+            Assertions.assertThrows(BusinessRuleException.class, () -> boardService.create(1L, new Board(), null));
+            Mockito.verify(boardRepository, Mockito.never()).save(Mockito.any());
         }
 
         @Test
@@ -170,6 +186,49 @@ class BoardServiceTest {
 
             Assertions.assertEquals("Nome Novo", resultado.getName());
             Assertions.assertEquals("Descrição existente", resultado.getDescription());
+        }
+
+        private User buildUser(Long id) {
+            User user = new User();
+            user.setId(id);
+            return user;
+        }
+
+        @Test
+        @DisplayName("Quem sai do board também sai dos cards dele")
+        void quemSaiDoBoardSaiDosCards() {
+            User fica = buildUser(1L);
+            User sai = buildUser(2L);
+            Board existente = buildBoard(1L, "Board");
+            existente.setUsers(List.of(fica, sai));
+
+            Mockito.when(boardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(userRepository.findAllById(List.of(1L))).thenReturn(List.of(fica));
+            Mockito.when(boardRepository.save(Mockito.any(Board.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Board resultado = boardService.update(1L, new Board(), List.of(1L));
+
+            Assertions.assertEquals(List.of(fica), resultado.getUsers());
+            Mockito.verify(cardService).unassignFromBoard(1L, List.of(2L));
+        }
+
+        @Test
+        @DisplayName("Sem ninguém saindo, os cards não são alterados")
+        void semSaidaNaoMexeNosCards() {
+            User fica = buildUser(1L);
+            User entra = buildUser(2L);
+            Board existente = buildBoard(1L, "Board");
+            existente.setUsers(List.of(fica));
+
+            Mockito.when(boardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(userRepository.findAllById(List.of(1L, 2L))).thenReturn(List.of(fica, entra));
+            Mockito.when(boardRepository.save(Mockito.any(Board.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            boardService.update(1L, new Board(), List.of(1L, 2L));
+
+            Mockito.verifyNoInteractions(cardService);
         }
     }
 

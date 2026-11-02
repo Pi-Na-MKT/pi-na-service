@@ -4,6 +4,7 @@ import com.pina.mkt_api.entities.BoardColumn;
 import com.pina.mkt_api.entities.Card;
 import com.pina.mkt_api.enums.Priority;
 import com.pina.mkt_api.exceptions.ResourceNotFoundException;
+import com.pina.mkt_api.repositories.UserRepository;
 import com.pina.mkt_api.security.JwtUtil;
 import com.pina.mkt_api.services.CardService;
 import org.junit.jupiter.api.*;
@@ -33,6 +34,9 @@ class CardControllerTest {
     private CardService cardService;
     @MockBean
     private JwtUtil jwtUtil;
+    // O SecurityFilter consulta o usuário no banco.
+    @MockBean
+    private UserRepository userRepository;
 
     private Card buildCard(Long id, String title) {
         BoardColumn column = new BoardColumn();
@@ -57,7 +61,7 @@ class CardControllerTest {
         @DisplayName("Deve criar card e retornar 201")
         void deveCriarCard() throws Exception {
             Card card = buildCard(1L, "Nova Tarefa");
-            Mockito.when(cardService.createCard(Mockito.eq(1L), Mockito.any(), Mockito.any()))
+            Mockito.when(cardService.createCard(Mockito.eq(1L), Mockito.any(), Mockito.any(), Mockito.any()))
                     .thenReturn(card);
 
             String corpo = """
@@ -143,7 +147,7 @@ class CardControllerTest {
         @DisplayName("Deve atualizar card e retornar 200")
         void deveAtualizarCard() throws Exception {
             Card card = buildCard(1L, "Tarefa Atualizada");
-            Mockito.when(cardService.updateCard(Mockito.eq(1L), Mockito.any(), Mockito.any()))
+            Mockito.when(cardService.updateCard(Mockito.eq(1L), Mockito.any(), Mockito.any(), Mockito.any(), Mockito.anyBoolean()))
                     .thenReturn(card);
 
             String corpo = """

@@ -3,6 +3,7 @@ package com.pina.mkt_api.controllers;
 import com.pina.mkt_api.entities.Board;
 import com.pina.mkt_api.entities.BoardColumn;
 import com.pina.mkt_api.exceptions.ResourceNotFoundException;
+import com.pina.mkt_api.repositories.UserRepository;
 import com.pina.mkt_api.security.JwtUtil;
 import com.pina.mkt_api.services.BoardColumnService;
 import org.junit.jupiter.api.*;
@@ -32,6 +33,9 @@ class BoardColumnControllerTest {
     private BoardColumnService boardColumnService;
     @MockBean
     private JwtUtil jwtUtil;
+    // O SecurityFilter consulta o usuário no banco.
+    @MockBean
+    private UserRepository userRepository;
 
     private BoardColumn buildColumn(Long id, String name) {
         Board board = new Board();

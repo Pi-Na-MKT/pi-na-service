@@ -29,6 +29,12 @@ class BoardColumnServiceTest {
     @InjectMocks
     private BoardColumnService boardColumnService;
 
+    // Por padrão os testes rodam como ADMIN; os de acesso trocam para quem não é.
+    @BeforeEach
+    void comoAdmin() {
+        Mockito.lenient().when(securityUtils.isAdmin()).thenReturn(true);
+    }
+
     private BoardColumn buildColumn(Long id, String name) {
         Board board = new Board();
         board.setId(1L);
@@ -145,6 +151,45 @@ class BoardColumnServiceTest {
                     ResourceNotFoundException.class,
                     () -> boardColumnService.updateColumn(99L, new BoardColumnUpdateDTO(null, null))
             );
+        }
+    }
+
+    @Nested
+    @DisplayName("Testes de acesso do gestor")
+    class AcessoGestorTests {
+
+        @Test
+        @DisplayName("Quem não é membro não cria, edita nem exclui coluna do board")
+        void naoMembroNaoAltera() {
+            Board board = new Board();
+            board.setId(1L);
+            BoardColumn coluna = buildColumn(5L, "A Fazer");
+
+            Mockito.when(securityUtils.isAdmin()).thenReturn(false);
+            Mockito.when(boardRepository.findById(1L)).thenReturn(Optional.of(board));
+            Mockito.when(columnRepository.findById(5L)).thenReturn(Optional.of(coluna));
+            Mockito.when(boardRepository.existsByIdAndUsersEmail(Mockito.eq(1L), Mockito.any())).thenReturn(false);
+
+            Assertions.assertThrows(ResourceNotFoundException.class, () -> boardColumnService.create(1L, new BoardColumn()));
+            Assertions.assertThrows(ResourceNotFoundException.class,
+                    () -> boardColumnService.updateColumn(5L, new BoardColumnUpdateDTO("Novo", null)));
+            Assertions.assertThrows(ResourceNotFoundException.class, () -> boardColumnService.deleteColumn(5L));
+            Mockito.verify(columnRepository, Mockito.never()).save(Mockito.any());
+            Mockito.verify(columnRepository, Mockito.never()).delete(Mockito.any());
+        }
+
+        @Test
+        @DisplayName("Gestor membro do board altera a coluna")
+        void membroAltera() {
+            BoardColumn coluna = buildColumn(5L, "A Fazer");
+
+            Mockito.when(securityUtils.isAdmin()).thenReturn(false);
+            Mockito.when(columnRepository.findById(5L)).thenReturn(Optional.of(coluna));
+            Mockito.when(boardRepository.existsByIdAndUsersEmail(Mockito.eq(1L), Mockito.any())).thenReturn(true);
+
+            boardColumnService.deleteColumn(5L);
+
+            Mockito.verify(columnRepository).delete(coluna);
         }
     }
 

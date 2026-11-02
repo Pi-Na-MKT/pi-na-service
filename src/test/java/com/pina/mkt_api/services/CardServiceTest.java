@@ -1,6 +1,8 @@
 package com.pina.mkt_api.services;
 
 import com.pina.mkt_api.entities.*;
+import com.pina.mkt_api.entities.Tag;
+import com.pina.mkt_api.enums.ActivityType;
 import com.pina.mkt_api.enums.Priority;
 import com.pina.mkt_api.events.CardCompletedEvent;
 import com.pina.mkt_api.events.CardCreatedEvent;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,6 +40,10 @@ class CardServiceTest {
     private ApplicationEventPublisher eventPublisher;
     @Mock
     private CalendarIntegration calendarIntegration;
+    @Mock
+    private TagRepository tagRepository;
+    @Mock
+    private CardActivityService activityService;
 
     @InjectMocks
     private CardService cardService;
@@ -91,7 +98,7 @@ class CardServiceTest {
                 return c;
             });
 
-            Card resultado = cardService.createCard(1L, card, null);
+            Card resultado = cardService.createCard(1L, card, null, null);
 
             Assertions.assertNotNull(resultado);
             Assertions.assertEquals("Nova Tarefa", resultado.getTitle());
@@ -105,7 +112,7 @@ class CardServiceTest {
 
             Assertions.assertThrows(
                     ResourceNotFoundException.class,
-                    () -> cardService.createCard(99L, new Card(), null)
+                    () -> cardService.createCard(99L, new Card(), null, null)
             );
             Mockito.verify(eventPublisher, Mockito.never()).publishEvent(Mockito.any());
         }
@@ -164,7 +171,7 @@ class CardServiceTest {
             Mockito.when(securityUtils.isAdmin()).thenReturn(true);
             Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            Card resultado = cardService.updateCard(1L, dados, null);
+            Card resultado = cardService.updateCard(1L, dados, null, null, false);
 
             Assertions.assertEquals("Título Novo", resultado.getTitle());
             Assertions.assertEquals("Descrição existente", resultado.getDescription());
@@ -183,7 +190,7 @@ class CardServiceTest {
             Mockito.when(securityUtils.isAdmin()).thenReturn(true);
             Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            cardService.updateCard(1L, dados, null);
+            cardService.updateCard(1L, dados, null, null, false);
 
             Mockito.verify(eventPublisher).publishEvent(Mockito.any(CardCompletedEvent.class));
         }
@@ -200,7 +207,7 @@ class CardServiceTest {
             Mockito.when(securityUtils.isAdmin()).thenReturn(true);
             Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            cardService.updateCard(1L, dados, null);
+            cardService.updateCard(1L, dados, null, null, false);
 
             Mockito.verify(eventPublisher, Mockito.never()).publishEvent(Mockito.any(CardCompletedEvent.class));
         }
@@ -465,7 +472,7 @@ class CardServiceTest {
                     .thenReturn(List.of(new User(), new User()));
             Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
 
-            Card resultado = cardService.createCard(1L, card, List.of(1L, 2L));
+            Card resultado = cardService.createCard(1L, card, List.of(1L, 2L), null);
 
             Assertions.assertEquals(2, resultado.getAssignedUsers().size());
             Mockito.verify(eventPublisher).publishEvent(Mockito.any(CardCreatedEvent.class));
@@ -487,8 +494,330 @@ class CardServiceTest {
             Mockito.when(boardRepository.findMemberIdsByBoardId(1L)).thenReturn(List.of(1L));
 
             Assertions.assertThrows(BusinessRuleException.class,
-                    () -> cardService.createCard(1L, card, List.of(3L)));
+                    () -> cardService.createCard(1L, card, List.of(3L), null));
             Mockito.verify(eventPublisher, Mockito.never()).publishEvent(Mockito.any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Histórico de atividades e tags")
+    class ActivityAndTagTests {
+
+        private User user(Long id, String name) {
+            User u = new User();
+            u.setId(id);
+            u.setName(name);
+            return u;
+        }
+
+        private Tag tag(Long id, String name, Board board) {
+            Tag t = new Tag();
+            t.setId(id);
+            t.setName(name);
+            t.setBoard(board);
+            return t;
+        }
+
+        @Test
+        @DisplayName("Deve registrar CREATED ao criar card")
+        void deveRegistrarCriacao() {
+            Board board = new Board();
+            board.setId(1L);
+            BoardColumn column = new BoardColumn();
+            column.setId(1L);
+            column.setBoard(board);
+
+            Mockito.when(columnRepository.findById(1L)).thenReturn(Optional.of(column));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Card resultado = cardService.createCard(1L, new Card(), null, null);
+
+            Mockito.verify(activityService).record(resultado, ActivityType.CREATED, null);
+        }
+
+        @Test
+        @DisplayName("Deve registrar COMPLETED ao concluir e REOPENED ao reabrir")
+        void deveRegistrarConclusaoEReabertura() {
+            Card existente = buildCard(1L, "Tarefa", false);
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Card concluir = new Card();
+            concluir.setCompleted(true);
+            cardService.updateCard(1L, concluir, null, null, false);
+
+            Card reabrir = new Card();
+            reabrir.setCompleted(false);
+            cardService.updateCard(1L, reabrir, null, null, false);
+
+            Mockito.verify(activityService).record(existente, ActivityType.COMPLETED, null);
+            Mockito.verify(activityService).record(existente, ActivityType.REOPENED, null);
+        }
+
+        @Test
+        @DisplayName("Deve registrar só os responsáveis que entraram e saíram")
+        void deveRegistrarDiferencaDeResponsaveis() {
+            Card existente = buildCard(1L, "Tarefa", false);
+            existente.setAssignedUsers(List.of(user(1L, "Ana"), user(2L, "Bruno")));
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(boardRepository.findMemberIdsByBoardId(1L)).thenReturn(List.of(1L, 2L, 3L));
+            Mockito.when(userRepository.findAllById(List.of(2L, 3L)))
+                    .thenReturn(List.of(user(2L, "Bruno"), user(3L, "Carla")));
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            cardService.updateCard(1L, new Card(), List.of(2L, 3L), null, false);
+
+            Mockito.verify(activityService).record(existente, ActivityType.ASSIGNEE_ADDED, "Carla");
+            Mockito.verify(activityService).record(existente, ActivityType.ASSIGNEE_REMOVED, "Ana");
+            Mockito.verifyNoMoreInteractions(activityService);
+        }
+
+        @Test
+        @DisplayName("Deve aplicar tags do board e registrar TAG_ADDED")
+        void deveAplicarTagsDoBoard() {
+            Card existente = buildCard(1L, "Tarefa", false);
+            Board board = existente.getColumn().getBoard();
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(tagRepository.findAllById(List.of(7L))).thenReturn(List.of(tag(7L, "Campanha", board)));
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            Card resultado = cardService.updateCard(1L, new Card(), null, List.of(7L), false);
+
+            Assertions.assertEquals(1, resultado.getTags().size());
+            Mockito.verify(activityService).record(existente, ActivityType.TAG_ADDED, "Campanha");
+        }
+
+        @Test
+        @DisplayName("Deve recusar tag de outro board")
+        void deveRecusarTagDeOutroBoard() {
+            Card existente = buildCard(1L, "Tarefa", false);
+            Board outro = new Board();
+            outro.setId(99L);
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(existente));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(tagRepository.findAllById(List.of(8L))).thenReturn(List.of(tag(8L, "Outra", outro)));
+
+            Assertions.assertThrows(BusinessRuleException.class,
+                    () -> cardService.updateCard(1L, new Card(), null, List.of(8L), false));
+            Mockito.verify(cardRepository, Mockito.never()).save(Mockito.any());
+        }
+
+        @Test
+        @DisplayName("Deve registrar MOVED com o nome da coluna de destino")
+        void deveRegistrarMovimentacao() {
+            Card card = buildCard(1L, "Tarefa", false);
+            BoardColumn destino = new BoardColumn();
+            destino.setId(2L);
+            destino.setName("Em andamento");
+            destino.setBoard(card.getColumn().getBoard());
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(columnRepository.findById(2L)).thenReturn(Optional.of(destino));
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            cardService.moveCard(1L, 2L, 0);
+
+            Mockito.verify(activityService).record(card, ActivityType.MOVED, "Em andamento");
+        }
+
+        @Test
+        @DisplayName("Não deve registrar MOVED ao reordenar na mesma coluna")
+        void naoDeveRegistrarReordenacao() {
+            Card card = buildCard(1L, "Tarefa", false);
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(columnRepository.findById(1L)).thenReturn(Optional.of(card.getColumn()));
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            cardService.moveCard(1L, 1L, 3);
+
+            Mockito.verifyNoInteractions(activityService);
+        }
+    }
+
+    @Nested
+    @DisplayName("Reordenação das posições ao mover")
+    class ReorderOnMoveTests {
+
+        private Card cardNa(BoardColumn coluna, Long id, int posicao) {
+            Card c = new Card();
+            c.setId(id);
+            c.setPosition(posicao);
+            c.setIsActive(true);
+            c.setColumn(coluna);
+            return c;
+        }
+
+        private BoardColumn coluna(Long id, Board board) {
+            BoardColumn col = new BoardColumn();
+            col.setId(id);
+            col.setName("Coluna " + id);
+            col.setBoard(board);
+            return col;
+        }
+
+        @BeforeEach
+        void stubsComuns() {
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(cardRepository.save(Mockito.any(Card.class))).thenAnswer(inv -> inv.getArgument(0));
+        }
+
+        @Test
+        @DisplayName("Deve renumerar a coluna de destino e fechar o espaço na coluna de origem")
+        void deveRenumerarOrigemEDestino() {
+            Board board = new Board();
+            board.setId(1L);
+            BoardColumn origem = coluna(1L, board);
+            BoardColumn destino = coluna(2L, board);
+
+            Card x = cardNa(origem, 10L, 0);
+            Card movido = cardNa(origem, 11L, 1);
+            Card y = cardNa(origem, 12L, 2);
+            Card a = cardNa(destino, 20L, 0);
+            Card b = cardNa(destino, 21L, 1);
+
+            Mockito.when(cardRepository.findById(11L)).thenReturn(Optional.of(movido));
+            Mockito.when(columnRepository.findById(2L)).thenReturn(Optional.of(destino));
+            Mockito.when(cardRepository.findByColumnId(1L)).thenReturn(List.of(x, movido, y));
+            Mockito.when(cardRepository.findByColumnId(2L)).thenReturn(List.of(b, a));
+
+            cardService.moveCard(11L, 2L, 1);
+
+            Assertions.assertEquals(0, a.getPosition());
+            Assertions.assertEquals(1, movido.getPosition());
+            Assertions.assertEquals(2, b.getPosition());
+            Assertions.assertEquals(0, x.getPosition());
+            Assertions.assertEquals(1, y.getPosition());
+            Assertions.assertEquals(destino, movido.getColumn());
+            // Só quem mudou de posição é salvo junto (o card movido é salvo à parte).
+            Mockito.verify(cardRepository).saveAll(List.of(b, y));
+        }
+
+        @Test
+        @DisplayName("Deve reordenar dentro da mesma coluna")
+        void deveReordenarNaMesmaColuna() {
+            Card movido = buildCard(1L, "Movido", false);
+            BoardColumn col = movido.getColumn();
+            movido.setPosition(0);
+            Card b = cardNa(col, 2L, 1);
+            Card c = cardNa(col, 3L, 2);
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(movido));
+            Mockito.when(columnRepository.findById(1L)).thenReturn(Optional.of(col));
+            Mockito.when(cardRepository.findByColumnId(1L)).thenReturn(List.of(movido, b, c));
+
+            cardService.moveCard(1L, 1L, 2);
+
+            Assertions.assertEquals(0, b.getPosition());
+            Assertions.assertEquals(1, c.getPosition());
+            Assertions.assertEquals(2, movido.getPosition());
+        }
+
+        @Test
+        @DisplayName("Posição acima do fim coloca o card por último; inativos ficam depois dos visíveis")
+        void devePosicionarNoFimEManterInativosNoFinal() {
+            Card movido = buildCard(1L, "Movido", false);
+            BoardColumn col = movido.getColumn();
+            Card inativo = cardNa(col, 2L, 0);
+            inativo.setIsActive(false);
+            Card a = cardNa(col, 3L, 1);
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(movido));
+            Mockito.when(columnRepository.findById(1L)).thenReturn(Optional.of(col));
+            Mockito.when(cardRepository.findByColumnId(1L)).thenReturn(List.of(inativo, a, movido));
+
+            cardService.moveCard(1L, 1L, 99);
+
+            Assertions.assertEquals(0, a.getPosition());
+            Assertions.assertEquals(1, movido.getPosition());
+            Assertions.assertEquals(2, inativo.getPosition());
+        }
+    }
+
+    @Nested
+    @DisplayName("Testes da saída de responsáveis do board")
+    class ResponsaveisForaDoBoardTests {
+
+        private User buildUsuario(Long id, String nome) {
+            User user = new User();
+            user.setId(id);
+            user.setName(nome);
+            return user;
+        }
+
+        @Test
+        @DisplayName("Tira a pessoa do card e registra no histórico")
+        void tiraDoCardERegistra() {
+            User fica = buildUsuario(1L, "Fica");
+            User sai = buildUsuario(2L, "Sai");
+            Card card = new Card();
+            card.setAssignedUsers(new ArrayList<>(List.of(fica, sai)));
+
+            Mockito.when(cardRepository.findByBoardIdAndAssignedUserIds(5L, List.of(2L))).thenReturn(List.of(card));
+            Mockito.when(cardRepository.save(card)).thenReturn(card);
+
+            cardService.unassignFromBoard(5L, List.of(2L));
+
+            Assertions.assertEquals(List.of(fica), card.getAssignedUsers());
+            Mockito.verify(activityService).record(card, ActivityType.ASSIGNEE_REMOVED, "Sai");
+        }
+
+        @Test
+        @DisplayName("Na correção ao subir a aplicação, mantém só os membros do board")
+        void corrigeCardsAntigos() {
+            User membro = buildUsuario(1L, "Membro");
+            User exMembro = buildUsuario(2L, "Ex-membro");
+            Board board = new Board();
+            board.setUsers(List.of(membro));
+            BoardColumn coluna = new BoardColumn();
+            coluna.setBoard(board);
+            Card card = new Card();
+            card.setColumn(coluna);
+            card.setAssignedUsers(new ArrayList<>(List.of(membro, exMembro)));
+
+            Mockito.when(cardRepository.findWithAssigneesOutsideBoard()).thenReturn(List.of(card));
+
+            Assertions.assertEquals(1, cardService.removeAssigneesOutsideBoard());
+            Assertions.assertEquals(List.of(membro), card.getAssignedUsers());
+            Mockito.verify(cardRepository).saveAll(List.of(card));
+            Mockito.verifyNoInteractions(activityService);
+        }
+    }
+
+    @Nested
+    @DisplayName("Testes de remover o prazo")
+    class RemoverPrazoTests {
+
+        @Test
+        @DisplayName("Apaga o prazo só quando isso é pedido")
+        void apagaPrazoQuandoPedido() {
+            Card card = new Card();
+            card.setId(1L);
+            card.setDueDate(LocalDateTime.of(2026, 12, 1, 0, 0));
+            Board board = new Board();
+            board.setId(1L);
+            BoardColumn coluna = new BoardColumn();
+            coluna.setBoard(board);
+            card.setColumn(coluna);
+
+            Mockito.when(cardRepository.findById(1L)).thenReturn(Optional.of(card));
+            Mockito.when(securityUtils.isAdmin()).thenReturn(true);
+            Mockito.when(cardRepository.save(card)).thenReturn(card);
+
+            cardService.updateCard(1L, new Card(), null, null, false);
+            Assertions.assertNotNull(card.getDueDate());
+
+            cardService.updateCard(1L, new Card(), null, null, true);
+            Assertions.assertNull(card.getDueDate());
         }
     }
 }
