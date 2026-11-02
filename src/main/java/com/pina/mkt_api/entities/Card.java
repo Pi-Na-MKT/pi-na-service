@@ -4,6 +4,7 @@ import com.pina.mkt_api.enums.Priority;
 import jakarta.annotation.Nullable;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,6 +40,10 @@ public class Card {
     @Column(name = "google_calendar_event_id")
     private String googleCalendarEventId;
 
+    // true quando a publicação na fila falhou; CalendarPublishRetryJob tenta de novo.
+    @Column(name = "calendar_sync_pending")
+    private Boolean calendarSyncPending = false;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -58,6 +63,26 @@ public class Card {
             inverseJoinColumns = @JoinColumn(name = "user_id")
     )
     private List<User> assignedUsers;
+
+    @ManyToMany
+    @JoinTable(
+            name = "CARD_TAG",
+            joinColumns = @JoinColumn(name = "card_id"),
+            inverseJoinColumns = @JoinColumn(name = "tag_id")
+    )
+    private List<Tag> tags;
+
+    // Ao excluir o card, os comentários e o histórico dele são excluídos junto.
+    @OneToMany(mappedBy = "card", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<CardComment> comments;
+
+    @OneToMany(mappedBy = "card", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<CardActivity> activities;
+
+    // Quantidade de comentários calculada pelo banco, para o board mostrar o contador
+    // sem carregar a lista de comentários de cada card.
+    @Formula("(SELECT COUNT(*) FROM card_comment cc WHERE cc.card_id = id)")
+    private Integer commentCount;
 
     public Long getId() {
         return id;
@@ -148,5 +173,41 @@ public class Card {
     }
     public void setAssignedUsers(List<User> assignedUsers) {
         this.assignedUsers = assignedUsers;
+    }
+
+    public List<Tag> getTags() {
+        return tags;
+    }
+    public void setTags(List<Tag> tags) {
+        this.tags = tags;
+    }
+
+    public List<CardComment> getComments() {
+        return comments;
+    }
+    public void setComments(List<CardComment> comments) {
+        this.comments = comments;
+    }
+
+    public List<CardActivity> getActivities() {
+        return activities;
+    }
+    public void setActivities(List<CardActivity> activities) {
+        this.activities = activities;
+    }
+
+    public Integer getCommentCount() {
+        return commentCount;
+    }
+    public void setCommentCount(Integer commentCount) {
+        this.commentCount = commentCount;
+    }
+
+    public Boolean getCalendarSyncPending() {
+        return calendarSyncPending;
+    }
+
+    public void setCalendarSyncPending(Boolean calendarSyncPending) {
+        this.calendarSyncPending = calendarSyncPending;
     }
 }

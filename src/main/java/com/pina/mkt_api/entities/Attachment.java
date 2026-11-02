@@ -23,7 +23,7 @@ public class Attachment {
     private String contentType;
 
     @Lob
-    @Column(name = "file_data", nullable = false)
+    @Column(name = "file_data", nullable = false, columnDefinition = "LONGBLOB")
     private byte[] fileData;
 
     @ManyToOne

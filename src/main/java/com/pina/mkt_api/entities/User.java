@@ -27,6 +27,10 @@ public class User {
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 
+    // A imagem fica em UserPhoto; aqui só a data, para o front saber se há foto e qual versão buscar.
+    @Column(name = "photo_updated_at")
+    private LocalDateTime photoUpdatedAt;
+
     @Column(name = "is_active")
     private Boolean isActive = true;
 
@@ -41,11 +45,26 @@ public class User {
     @Column(length = 20)
     private String phone;
 
+    // Cargo, senioridade e setor vêm dos cadastros mantidos pelo ADMIN (ver CatalogItem).
+    @ManyToOne
+    @JoinColumn(name = "job_title_id")
+    private JobTitle jobTitle;
+
+    @ManyToOne
+    @JoinColumn(name = "seniority_id")
+    private Seniority seniority;
+
+    @ManyToOne
+    @JoinColumn(name = "sector_id")
+    private Sector sector;
+
+    // Colunas antigas, de quando cargo e senioridade eram texto livre. Só a migração
+    // (UserCatalogMigrationService) lê e limpa esses valores; ficam vazias depois dela.
     @Column(name = "job_title")
-    private String jobTitle;
+    private String legacyJobTitle;
 
     @Column(name = "seniority")
-    private String seniority;
+    private String legacySeniority;
 
     @Column(columnDefinition = "TEXT")
     private String responsibility;
@@ -101,6 +120,9 @@ public class User {
         this.avatarUrl = avatarUrl;
     }
 
+    public LocalDateTime getPhotoUpdatedAt() { return photoUpdatedAt; }
+    public void setPhotoUpdatedAt(LocalDateTime photoUpdatedAt) { this.photoUpdatedAt = photoUpdatedAt; }
+
     public Boolean getActive() {
         return isActive;
     }
@@ -129,19 +151,20 @@ public class User {
         this.phone = phone;
     }
 
-    public String getJobTitle() {
-        return jobTitle;
-    }
-    public void setJobTitle(String jobTitle) {
-        this.jobTitle = jobTitle;
-    }
+    public JobTitle getJobTitle() { return jobTitle; }
+    public void setJobTitle(JobTitle jobTitle) { this.jobTitle = jobTitle; }
 
-    public String getSeniority() {
-        return seniority;
-    }
-    public void setSeniority(String seniority) {
-        this.seniority = seniority;
-    }
+    public Seniority getSeniority() { return seniority; }
+    public void setSeniority(Seniority seniority) { this.seniority = seniority; }
+
+    public Sector getSector() { return sector; }
+    public void setSector(Sector sector) { this.sector = sector; }
+
+    public String getLegacyJobTitle() { return legacyJobTitle; }
+    public void setLegacyJobTitle(String legacyJobTitle) { this.legacyJobTitle = legacyJobTitle; }
+
+    public String getLegacySeniority() { return legacySeniority; }
+    public void setLegacySeniority(String legacySeniority) { this.legacySeniority = legacySeniority; }
 
     public String getResponsibility() {
         return responsibility;

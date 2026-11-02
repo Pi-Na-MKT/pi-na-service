@@ -50,6 +50,9 @@ public class Board {
     @OneToMany(mappedBy = "board", cascade = CascadeType.ALL)
     private List<BoardColumn> columns;
 
+    @OneToMany(mappedBy = "board", cascade = CascadeType.ALL)
+    private List<Tag> tags;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -79,4 +82,7 @@ public class Board {
 
     public List<BoardColumn> getColumns() { return columns; }
     public void setColumns(List<BoardColumn> columns) { this.columns = columns; }
+
+    public List<Tag> getTags() { return tags; }
+    public void setTags(List<Tag> tags) { this.tags = tags; }
 }
