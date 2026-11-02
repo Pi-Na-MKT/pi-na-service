@@ -17,7 +17,15 @@ public interface BoardRepository extends JpaRepository<Board, Long> {
 
     boolean existsByIdAndUsersEmail(Long id, String email);
 
+    boolean existsByCompanyId(Long companyId);
+
+    List<Board> findByCompanyIdOrderByIdAsc(Long companyId);
+
+    // Empresas com mais de um board (dados de antes da regra "um board por empresa").
+    @Query("SELECT b.company.id FROM Board b GROUP BY b.company.id HAVING COUNT(b) > 1")
+    List<Long> findCompanyIdsWithMultipleBoards();
+
     @Modifying
-    @Query(value = "DELETE FROM BOARD_USER WHERE user_id = :userId", nativeQuery = true)
+    @Query(value = "DELETE FROM board_user WHERE user_id = :userId", nativeQuery = true)
     void removeUserFromAllBoards(@Param("userId") Long userId);
 }
