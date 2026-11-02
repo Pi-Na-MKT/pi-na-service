@@ -35,5 +35,8 @@ public record CardRequestDTO(
         Boolean completed,
 
         @Schema(description = "IDs dos usuários responsáveis por esta tarefa")
-        List<Long> assignedUserIds
+        List<Long> assignedUserIds,
+
+        @Schema(description = "IDs das tags do board aplicadas ao card")
+        List<Long> tagIds
 ) {}

@@ -13,11 +13,14 @@ public record UserUpdateDTO(
         @Schema(description = "Novo telefone", example = "11 98888-8888")
         String phone,
 
-        @Schema(description = "Novo cargo", example = "Tech Lead")
-        String jobTitle,
+        @Schema(description = "ID do cargo (/api/user-catalogs/job-titles). Só ADMIN/GESTOR altera; null remove.", example = "3")
+        Long jobTitleId,
 
-        @Schema(description = "Nova senioridade", example = "senior")
-        String seniority,
+        @Schema(description = "ID da senioridade (/api/user-catalogs/seniorities). Só ADMIN/GESTOR altera; null remove.", example = "2")
+        Long seniorityId,
+
+        @Schema(description = "ID do setor (/api/user-catalogs/sectors). Só ADMIN/GESTOR altera; null remove.", example = "1")
+        Long sectorId,
 
         @Size(max = 500, message = "Biografia deve ter no máximo 500 caracteres")
         @Schema(description = "Nova biografia curta", example = "Especialista em marketing digital")

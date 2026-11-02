@@ -25,14 +25,6 @@ public record UserRequestDTO(
         @Schema(description = "Telefone de contato", example = "11 99999-9999")
         String phone,
 
-        @Size(max = 45)
-        @Schema(description = "Cargo de função", example = "Analista de Marketing")
-        String jobTitle,
-
-        @Size(max = 45)
-        @Schema(description = "Nível de senioridade", example = "junior")
-        String seniority,
-
         @Schema(description = "Campo ignorado no auto-registro (o papel é sempre USER). Para definição administrativa de papel, utilize roleId.", example = "user")
         String role,
 

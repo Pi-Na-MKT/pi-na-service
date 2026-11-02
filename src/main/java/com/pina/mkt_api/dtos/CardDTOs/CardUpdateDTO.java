@@ -27,6 +27,9 @@ public record CardUpdateDTO(
         @Schema(description = "Nova data de vencimento do card")
         LocalDateTime dueDate,
 
+        @Schema(description = "Quando true, apaga o prazo do card. dueDate ausente ou nulo mantém o prazo atual", example = "false")
+        Boolean clearDueDate,
+
         @Schema(description = "Novo status do card", example = "true")
         Boolean isActive,
 
@@ -34,6 +37,9 @@ public record CardUpdateDTO(
         Boolean completed,
 
         @Schema(description = "IDs dos usuários responsáveis por esta tarefa")
-        List<Long> assignedUserIds
+        List<Long> assignedUserIds,
+
+        @Schema(description = "IDs das tags do board aplicadas ao card. Lista vazia remove todas; ausente mantém as atuais")
+        List<Long> tagIds
 ) {
 }

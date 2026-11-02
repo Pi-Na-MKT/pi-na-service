@@ -1,5 +1,6 @@
 package com.pina.mkt_api.dtos.CardDTOs;
 
+import com.pina.mkt_api.dtos.TagDTOs.TagResponseDTO;
 import com.pina.mkt_api.dtos.UserDTOs.UserSummaryDTO;
 import com.pina.mkt_api.enums.Priority;
 import java.time.LocalDateTime;
@@ -18,6 +19,8 @@ public record CardResponseDTO(
         LocalDateTime dueDate,
         Long columnId,
         String googleCalendarEventId,
-        List<UserSummaryDTO> assignedUsers
+        List<UserSummaryDTO> assignedUsers,
+        List<TagResponseDTO> tags,
+        Integer commentCount
 ) {
 }
