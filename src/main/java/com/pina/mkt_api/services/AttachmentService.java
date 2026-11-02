@@ -1,5 +1,6 @@
 package com.pina.mkt_api.services;
 
+import com.pina.mkt_api.dtos.AttachmentDTOs.AttachmentResponseDTO;
 import com.pina.mkt_api.entities.Attachment;
 import com.pina.mkt_api.entities.Company;
 import com.pina.mkt_api.entities.User;
@@ -49,6 +50,7 @@ public class AttachmentService {
         validateFile(file);
 
         Company company = companyRepository.findById(companyId)
+                .filter(c -> canAccessCompany(c.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Empresa não encontrada"));
 
         User uploader = userRepository.findByEmail(securityUtils.getAuthenticatedEmail())
@@ -71,16 +73,24 @@ public class AttachmentService {
             throw new BusinessRuleException("Arquivo vazio ou ausente.");
         }
         if (file.getSize() > MAX_FILE_SIZE_BYTES) {
-            throw new BusinessRuleException("Arquivo excede o tamanho máximo permitido de 10MB.");
+            throw new BusinessRuleException("O arquivo \"" + file.getOriginalFilename() + "\" passa do limite de 10 MB.");
         }
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase())) {
-            throw new BusinessRuleException("Tipo de arquivo não permitido: " + contentType);
+            throw new BusinessRuleException("O arquivo \"" + file.getOriginalFilename()
+                    + "\" não pode ser anexado. Envie PDF, imagens, Word, Excel, TXT ou CSV.");
         }
     }
 
+    // Todos os anexos que a pessoa pode ver, sem o conteúdo dos arquivos.
+    // ADMIN vê os de todas as empresas ativas; os demais, só das empresas de que participam.
+    public List<AttachmentResponseDTO> findAllVisible() {
+        String email = securityUtils.isAdmin() ? null : securityUtils.getAuthenticatedEmail();
+        return attachmentRepository.findVisibleSummaries(email);
+    }
+
     public List<Attachment> findByCompany(Long companyId) {
-        if (!companyRepository.existsById(companyId)) {
+        if (!companyRepository.existsById(companyId) || !canAccessCompany(companyId)) {
             throw new ResourceNotFoundException("Empresa não encontrada");
         }
         return attachmentRepository.findByCompanyIdOrderByCreatedAtDesc(companyId);
@@ -88,10 +98,19 @@ public class AttachmentService {
 
     public Attachment findById(Long id) {
         return attachmentRepository.findById(id)
+                .filter(a -> canAccessCompany(a.getCompany().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Anexo não encontrado"));
     }
 
     public void delete(Long id) {
         attachmentRepository.delete(findById(id));
+    }
+
+    // Mesma regra de acesso das empresas (CompanyService.findById): ADMIN acessa todas; os demais,
+    // só empresas com algum board de que participam. Sem acesso, a resposta é 404 (e não 403)
+    // para não revelar que a empresa ou o anexo existem.
+    private boolean canAccessCompany(Long companyId) {
+        return securityUtils.isAdmin()
+                || companyRepository.countBoardsInCompanyForUser(companyId, securityUtils.getAuthenticatedEmail()) > 0;
     }
 }

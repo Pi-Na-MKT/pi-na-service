@@ -27,14 +27,14 @@ public class BoardColumnService {
 
     public BoardColumn create(Long boardId, BoardColumn column) {
         Board board = boardRepository.findById(boardId)
+                .filter(found -> hasBoardAccess(found.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Board não encontrado"));
         column.setBoard(board);
         return columnRepository.save(column);
     }
 
     public List<BoardColumn> getByBoard(Long boardId) {
-        if (!securityUtils.isAdmin() &&
-                !boardRepository.existsByIdAndUsersEmail(boardId, securityUtils.getAuthenticatedEmail())) {
+        if (!hasBoardAccess(boardId)) {
             throw new ResourceNotFoundException("Board não encontrado");
         }
         return columnRepository.findByBoardId(boardId);
@@ -42,6 +42,7 @@ public class BoardColumnService {
 
     public BoardColumn updateColumn(Long id, BoardColumnUpdateDTO dto) {
         BoardColumn column = columnRepository.findById(id)
+                .filter(found -> hasBoardAccess(found.getBoard().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Coluna não encontrada com o ID: " + id));
 
         if (dto.name() != null) column.setName(dto.name());
@@ -52,7 +53,14 @@ public class BoardColumnService {
 
     public void deleteColumn(Long id) {
         BoardColumn column = columnRepository.findById(id)
+                .filter(found -> hasBoardAccess(found.getBoard().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Coluna não encontrada para deleção."));
         columnRepository.delete(column);
+    }
+
+    // Quem não é membro recebe 404, para não revelar que o board existe (OWASP A01).
+    private boolean hasBoardAccess(Long boardId) {
+        return securityUtils.isAdmin()
+                || boardRepository.existsByIdAndUsersEmail(boardId, securityUtils.getAuthenticatedEmail());
     }
 }
