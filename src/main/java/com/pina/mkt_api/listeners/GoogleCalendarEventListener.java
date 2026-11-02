@@ -4,13 +4,12 @@ import com.pina.mkt_api.entities.Card;
 import com.pina.mkt_api.events.CardCompletedEvent;
 import com.pina.mkt_api.events.CardCreatedEvent;
 import com.pina.mkt_api.events.CardMovedEvent;
+import com.pina.mkt_api.integration.messaging.CardEventPublisher;
 import com.pina.mkt_api.repositories.CardRepository;
-import com.pina.mkt_api.services.CalendarIntegration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.amqp.AmqpException;
 import org.springframework.context.event.EventListener;
-import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -18,20 +17,16 @@ public class GoogleCalendarEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(GoogleCalendarEventListener.class);
 
-    @Nullable
-    private final CalendarIntegration calendarIntegration;
+    private final CardEventPublisher cardEventPublisher;
     private final CardRepository cardRepository;
 
-    public GoogleCalendarEventListener(@Autowired(required = false) CalendarIntegration calendarIntegration,
-                                       CardRepository cardRepository) {
-        this.calendarIntegration = calendarIntegration;
+    public GoogleCalendarEventListener(CardEventPublisher cardEventPublisher, CardRepository cardRepository) {
+        this.cardEventPublisher = cardEventPublisher;
         this.cardRepository = cardRepository;
     }
 
     @EventListener
     public void onCardCreated(CardCreatedEvent event) {
-        if (calendarIntegration == null) return;
-
         Card card = event.getCard();
 
         if (card.getDueDate() == null || card.getGoogleCalendarEventId() != null) return;
@@ -39,13 +34,16 @@ public class GoogleCalendarEventListener {
         String calendarId = card.getColumn().getBoard().getCompany().getGoogleCalendarId();
         if (calendarId == null) return;
 
+        // Publica na fila em vez de chamar o calendar-service por HTTP: a criação do card não espera
+        // o Google e, se o calendar-service estiver fora do ar, a mensagem aguarda na fila.
+        // O id do evento volta depois pela fila de resposta (CalendarEventCreatedListener).
         try {
-            String eventId = calendarIntegration.createEventForCard(calendarId, card);
-            card.setGoogleCalendarEventId(eventId);
+            cardEventPublisher.publishCardCreated(card, calendarId);
+            log.info("Mensagem card.created publicada para o card id={}", card.getId());
+        } catch (AmqpException e) {
+            log.warn("Não foi possível publicar card.created para o card id={}: {}", card.getId(), e.getMessage());
+            card.setCalendarSyncPending(true);
             cardRepository.save(card);
-            log.info("Evento do Google Calendar criado automaticamente para o card id={}", card.getId());
-        } catch (Exception e) {
-            log.warn("Não foi possível criar o evento do Google Calendar para o card id={}: {}", card.getId(), e.getMessage());
         }
     }
 

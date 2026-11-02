@@ -12,6 +12,8 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
+
 @Component
 public class DataInitializer implements ApplicationRunner {
 
@@ -30,7 +32,7 @@ public class DataInitializer implements ApplicationRunner {
         this.roleRepository  = roleRepository;
         this.userRepository  = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.adminEmail      = adminEmail;
+        this.adminEmail      = adminEmail.trim().toLowerCase(Locale.ROOT);
         this.adminPassword   = adminPassword;
     }
 
