@@ -64,7 +64,7 @@ public class BoardController {
         Board board = service.findById(id);
         List<UserSummaryDTO> members = board.getUsers() != null
                 ? board.getUsers().stream()
-                        .map(u -> new UserSummaryDTO(u.getId(), u.getName(), u.getAvatarUrl(), u.getJobTitle()))
+                        .map(UserSummaryDTO::from)
                         .collect(Collectors.toList())
                 : List.of();
         return ResponseEntity.ok(members);
@@ -97,7 +97,7 @@ public class BoardController {
     private BoardResponseDTO toDTO(Board board) {
         List<UserSummaryDTO> members = board.getUsers() != null
                 ? board.getUsers().stream()
-                        .map(u -> new UserSummaryDTO(u.getId(), u.getName(), u.getAvatarUrl(), u.getJobTitle()))
+                        .map(UserSummaryDTO::from)
                         .collect(Collectors.toList())
                 : List.of();
 

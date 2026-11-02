@@ -1,9 +1,11 @@
 package com.pina.mkt_api.controllers;
 
+import com.pina.mkt_api.dtos.ActivityDTOs.ActivityResponseDTO;
 import com.pina.mkt_api.dtos.CardDTOs.CardMoveDTO;
 import com.pina.mkt_api.dtos.CardDTOs.CardRequestDTO;
 import com.pina.mkt_api.dtos.CardDTOs.CardResponseDTO;
 import com.pina.mkt_api.dtos.CardDTOs.CardUpdateDTO;
+import com.pina.mkt_api.dtos.TagDTOs.TagResponseDTO;
 import com.pina.mkt_api.dtos.UserDTOs.UserSummaryDTO;
 import com.pina.mkt_api.entities.Card;
 import com.pina.mkt_api.services.CardService;
@@ -46,7 +48,7 @@ public class CardController {
         mapRequestToEntity(card, requestDTO);
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(toDTO(cardService.createCard(columnId, card, requestDTO.assignedUserIds())));
+                .body(toDTO(cardService.createCard(columnId, card, requestDTO.assignedUserIds(), requestDTO.tagIds())));
     }
 
     @GetMapping
@@ -92,7 +94,20 @@ public class CardController {
         cardDetails.setIsActive(updateDTO.isActive());
         cardDetails.setCompleted(updateDTO.completed());
 
-        return ResponseEntity.ok(toDTO(cardService.updateCard(id, cardDetails, updateDTO.assignedUserIds())));
+        return ResponseEntity.ok(toDTO(cardService.updateCard(id, cardDetails, updateDTO.assignedUserIds(), updateDTO.tagIds(), Boolean.TRUE.equals(updateDTO.clearDueDate()))));
+    }
+
+    @GetMapping("/{id}/activities")
+    @Operation(summary = "Histórico do card", description = "Retorna as atividades do card, da mais recente para a mais antiga")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Atividades retornadas com sucesso"),
+            @ApiResponse(responseCode = "404", description = "Card não encontrado ou sem acesso")
+    })
+    public ResponseEntity<List<ActivityResponseDTO>> getActivities(@PathVariable Long id) {
+        return ResponseEntity.ok(cardService.findActivities(id).stream()
+                .map(a -> new ActivityResponseDTO(a.getId(), a.getType(), a.getDetail(),
+                        UserSummaryDTO.from(a.getUser()), a.getCreatedAt()))
+                .collect(Collectors.toList()));
     }
 
     @PatchMapping("/{id}/move")
@@ -124,8 +139,12 @@ public class CardController {
     private CardResponseDTO toDTO(Card card) {
         List<UserSummaryDTO> assignedUsers = card.getAssignedUsers() != null
                 ? card.getAssignedUsers().stream()
-                        .map(u -> new UserSummaryDTO(u.getId(), u.getName(), u.getAvatarUrl(), u.getJobTitle()))
+                        .map(UserSummaryDTO::from)
                         .collect(Collectors.toList())
+                : List.of();
+
+        List<TagResponseDTO> tags = card.getTags() != null
+                ? card.getTags().stream().map(TagResponseDTO::from).collect(Collectors.toList())
                 : List.of();
 
         return new CardResponseDTO(
@@ -134,7 +153,9 @@ public class CardController {
                 card.getCreatedAt(), card.getUpdatedAt(),
                 card.getDueDate(), card.getColumn() != null ? card.getColumn().getId() : null,
                 card.getGoogleCalendarEventId(),
-                assignedUsers
+                assignedUsers,
+                tags,
+                card.getCommentCount() != null ? card.getCommentCount() : 0
         );
     }
 

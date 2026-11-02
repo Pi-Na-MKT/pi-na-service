@@ -1,21 +1,28 @@
 package com.pina.mkt_api.controllers;
 
+import com.pina.mkt_api.dtos.PageResponseDTO;
 import com.pina.mkt_api.dtos.UserDTOs.*;
 import com.pina.mkt_api.entities.User;
+import com.pina.mkt_api.entities.UserPhoto;
 import com.pina.mkt_api.security.JwtUtil;
 import com.pina.mkt_api.security.SecurityUtils;
 import com.pina.mkt_api.services.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
-import java.util.stream.Collectors;
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/users")
@@ -33,12 +40,29 @@ public class UserController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar usuários", description = "ADMIN vê todos. Outros veem apenas membros de boards compartilhados.")
-    public ResponseEntity<List<UserSummaryDTO>> getAll() {
-        List<UserSummaryDTO> response = userService.findAllUsers().stream()
-                .map(this::toSummaryDTO)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(response);
+    @Operation(summary = "Listar usuários (paginado)",
+            description = "Ordenado por nome. ADMIN vê todos. Outros veem apenas membros ativos de boards compartilhados.")
+    public ResponseEntity<PageResponseDTO<UserListItemDTO>> getAll(
+            @Parameter(description = "Número da página, começando em 0") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Itens por página (de 1 a 50)") @RequestParam(defaultValue = "10") int size,
+            @Parameter(description = "Filtra por nome, e-mail ou cargo") @RequestParam(required = false) String search,
+            @Parameter(description = "Só usuários do board desta empresa") @RequestParam(required = false) Long companyId,
+            @Parameter(description = "Inclui os desativados (só para ADMIN)") @RequestParam(defaultValue = "false") boolean includeInactive) {
+        Page<User> users = userService.findAllUsers(search, companyId, includeInactive, page, size);
+        return ResponseEntity.ok(PageResponseDTO.from(users, UserListItemDTO::from));
+    }
+
+    @GetMapping("/counts")
+    @Operation(summary = "Totais de usuários", description = "Total e ativos, sem busca nem filtro. ADMIN inclui os desativados no total.")
+    public ResponseEntity<UserCountsDTO> getCounts() {
+        return ResponseEntity.ok(userService.countUsers());
+    }
+
+    @PatchMapping("/{id}/reactivate")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_MANAGER')")
+    @Operation(summary = "Reativar usuário", description = "Libera de novo o acesso de um usuário desativado. Requer ADMIN ou GESTOR.")
+    public ResponseEntity<UserResponseDTO> reactivate(@PathVariable Long id) {
+        return ResponseEntity.ok(toDTO(userService.reactivateUser(id)));
     }
 
     @GetMapping("/me")
@@ -55,10 +79,45 @@ public class UserController {
         return ResponseEntity.ok(toDTO(user));
     }
 
-    @PostMapping("/register")
+    @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Registrar usuário", description = "Auto-cadastro com papel padrão USER")
     public ResponseEntity<UserResponseDTO> register(@Valid @RequestBody UserRequestDTO requestDTO) {
         return ResponseEntity.status(HttpStatus.CREATED).body(toDTO(userService.register(requestDTO)));
+    }
+
+    @PostMapping(value = "/register", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Registrar usuário com foto",
+            description = "Auto-cadastro com papel padrão USER. Parte \"data\" (JSON) e parte \"photo\" opcional: JPG ou PNG até 2 MB.")
+    public ResponseEntity<UserResponseDTO> registerWithPhoto(
+            @Valid @RequestPart("data") UserRequestDTO requestDTO,
+            @RequestPart(value = "photo", required = false) MultipartFile photo) throws IOException {
+        return ResponseEntity.status(HttpStatus.CREATED).body(toDTO(userService.register(requestDTO, photo)));
+    }
+
+    @GetMapping("/{id}/photo")
+    @Operation(summary = "Baixar foto", description = "Retorna a foto de perfil. ADMIN/GESTOR, o próprio usuário ou membros de um board em comum.")
+    public ResponseEntity<byte[]> getPhoto(@PathVariable Long id) {
+        UserPhoto photo = userService.findPhoto(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(photo.getContentType()))
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate())
+                .body(photo.getFileData());
+    }
+
+    @PostMapping(value = "/{id}/photo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_MANAGER') or @userService.isOwnProfile(#id, authentication.name)")
+    @Operation(summary = "Enviar foto", description = "Envia ou troca a foto de perfil. JPG ou PNG até 2 MB. Próprio usuário ou ADMIN/GESTOR.")
+    public ResponseEntity<UserResponseDTO> uploadPhoto(
+            @PathVariable Long id,
+            @RequestParam("photo") MultipartFile photo) throws IOException {
+        return ResponseEntity.ok(toDTO(userService.uploadPhoto(id, photo)));
+    }
+
+    @DeleteMapping("/{id}/photo")
+    @PreAuthorize("hasAnyAuthority('ROLE_ADMIN', 'ROLE_MANAGER') or @userService.isOwnProfile(#id, authentication.name)")
+    @Operation(summary = "Remover foto", description = "Remove a foto de perfil. Próprio usuário ou ADMIN/GESTOR.")
+    public ResponseEntity<UserResponseDTO> deletePhoto(@PathVariable Long id) {
+        return ResponseEntity.ok(toDTO(userService.deletePhoto(id)));
     }
 
     @PostMapping
@@ -70,8 +129,6 @@ public class UserController {
         user.setEmail(requestDTO.email());
         user.setPassword(requestDTO.password());
         user.setPhone(requestDTO.phone());
-        user.setJobTitle(requestDTO.jobTitle());
-        user.setSeniority(requestDTO.seniority());
         user.setResponsibility(requestDTO.responsibility());
         user.setBio(requestDTO.bio());
         user.setLinkedin(requestDTO.linkedin());
@@ -112,8 +169,8 @@ public class UserController {
 
     @PostMapping("/login")
     @Operation(summary = "Login", description = "Autentica o usuário e retorna um token JWT")
-    public ResponseEntity<LoginResponseDTO> login(@Valid @RequestBody LoginRequestDTO loginData) {
-        User user = userService.login(loginData.email(), loginData.password());
+    public ResponseEntity<LoginResponseDTO> login(@Valid @RequestBody LoginRequestDTO loginData, HttpServletRequest request) {
+        User user = userService.login(loginData.email(), loginData.password(), request.getRemoteAddr());
         String role = user.getRole() != null ? user.getRole().getAccessKey() : "ROLE_USER";
         String token = jwtUtil.generateToken(user.getEmail(), role);
 
@@ -124,15 +181,6 @@ public class UserController {
     }
 
     private UserResponseDTO toDTO(User user) {
-        return new UserResponseDTO(
-                user.getId(), user.getName(), user.getEmail(), user.getPhone(),
-                user.getJobTitle(), user.getSeniority(),
-                user.getRole() != null ? user.getRole().getName() : null,
-                user.getAvatarUrl(), user.getBio(), user.getResponsibility(), user.getLinkedin()
-        );
-    }
-
-    private UserSummaryDTO toSummaryDTO(User user) {
-        return new UserSummaryDTO(user.getId(), user.getName(), user.getAvatarUrl(), user.getJobTitle());
+        return UserResponseDTO.from(user);
     }
 }

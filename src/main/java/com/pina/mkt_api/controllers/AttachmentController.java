@@ -48,6 +48,13 @@ public class AttachmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
+    @GetMapping
+    @Operation(summary = "Listar anexos de todas as empresas",
+            description = "Anexos das empresas ativas que o usuário pode ver (ADMIN: todas), do mais recente ao mais antigo. Não traz o conteúdo dos arquivos.")
+    public ResponseEntity<List<AttachmentResponseDTO>> listAll() {
+        return ResponseEntity.ok(attachmentService.findAllVisible());
+    }
+
     @GetMapping("/company/{companyId}")
     @Operation(summary = "Listar anexos", description = "Retorna todos os anexos de uma empresa")
     @ApiResponses(value = {
